@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>세종 한국어 단어 연습 게임</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="container">
+    <!-- ====== MENU SCREEN ====== -->
+    <div id="menu-screen">
+      <div class="header">
+        <h1>세종 한국어</h1>
+        <p>단어 연습 게임</p>
+      </div>
+      
+      <div class="nav-bar">
+        <button class="nav-btn active" onclick="showSection('levels', this)">단계 선택</button>
+        <button class="nav-btn" onclick="showSection('rankings', this)">랭킹</button>
+        <button class="nav-btn" onclick="showSection('wrong', this)">오답노트</button>
+      </div>
+      
+      <div id="levels-section">
+        <div class="levels-grid" id="levels-grid"></div>
+      </div>
+      
+      <div id="rankings-section" class="hidden">
+        <div class="question-container">
+          <h2>🏆 명예의 전당</h2>
+          <div id="rankings-list"></div>
+        </div>
+      </div>
+      
+      <div id="wrong-section" class="hidden">
+        <div class="question-container">
+          <h2>📝 오답노트</h2>
+          <div id="wrong-list"></div>
+          <button class="submit-btn mt-20" onclick="clearWrongAnswers()">오답노트 비우기</button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- ====== GAME SCREEN ====== -->
+    <div id="game-screen" class="hidden">
+      <div class="game-header">
+        <button class="nav-btn" onclick="quitGame()">← 나가기</button>
+        <div class="game-stats">
+          <div class="stat-box">
+            <div class="stat-label">점수</div>
+            <div class="stat-value" id="score-display">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">콤보</div>
+            <div class="stat-value" id="combo-display">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">문제</div>
+            <div class="stat-value"><span id="current-q">1</span>/<span id="total-q">10</span></div>
+          </div>
+        </div>
+        <div class="timer-container">
+          <span>⏱️</span>
+          <div class="timer-bar"><div class="timer-fill" id="timer-fill"></div></div>
+        </div>
+      </div>
+      
+      <div class="progress-bar">
+        <div class="progress-fill" id="progress-fill"></div>
+      </div>
+      
+      <div class="text-center" style="margin:10px 0;color:var(--text-dim);font-size:0.95rem">
+        <span id="level-name-display"></span>
+      </div>
+      
+      <div id="game-area"></div>
+      
+      <div class="text-center mt-20">
+        <button class="hint-btn" id="hint-btn" onclick="useHint()">
+          💡 힌트 (<span id="hint-count">3</span>)
+        </button>
+        <div id="hint-text" class="hint-text hidden"></div>
+      </div>
+    </div>
+    
+    <!-- ====== RESULT SCREEN ====== -->
+    <div id="result-screen" class="hidden">
+      <div class="result-container">
+        <h2 id="result-title">게임 완료!</h2>
+        <div class="result-stats">
+          <div class="result-stat">
+            <div class="value" id="result-score">0</div>
+            <div class="label">최종 점수</div>
+          </div>
+          <div class="result-stat">
+            <div class="value" id="result-correct">0</div>
+            <div class="label">정답</div>
+          </div>
+          <div class="result-stat">
+            <div class="value" id="result-wrong">0</div>
+            <div class="label">오답</div>
+          </div>
+          <div class="result-stat">
+            <div class="value" id="result-max-combo">0</div>
+            <div class="label">최대 콤보</div>
+          </div>
+        </div>
+        <div class="text-center mb-20">
+          <input type="text" id="player-name" class="answer-input" placeholder="이름을 입력하세요" maxlength="10">
+        </div>
+        <div class="nav-bar">
+          <button class="submit-btn" onclick="saveRanking()">랭킹 등록</button>
+          <button class="nav-btn" onclick="retryLevel()">다시 하기</button>
+          <button class="nav-btn" onclick="backToMenu()">메인으로</button>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Overlays -->
+    <div class="overlay" id="overlay"></div>
+    <div class="score-popup" id="score-popup">
+      <h2 id="popup-title">정답!</h2>
+      <div class="score-value" id="popup-score">+100</div>
+      <p id="popup-bonus">축하합니다!</p>
+    </div>
+    <div class="combo-display" id="combo-display-ui">🔥 <span id="combo-val">3</span> 콤보!</div>
+    <div class="feedback-msg" id="feedback-msg"></div>
+  </div>
+  
+  <script src="js/data.js"></script>
+  <script>
+    // ====== UTILITY ======
+    const $ = id => document.getElementById(id);
+    const rand = arr => arr[Math.floor(Math.random() * arr.length)];
+    const shuffle = arr => [...arr].sort(() => Math.random() - 0.5);
+    const save = (k, v) => {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) { console.warn('Storage save failed:', e); }
+    };
+    const load = k => {
+      try { return JSON.parse(localStorage.getItem(k)) || []; } catch(e) { return []; }
+    };
+
+    // ====== GAME STATE ======
+    const state = {
+      currentLevel: null,
+      currentQuestion: 0,
+      score: 0,
+      combo: 0,
+      maxCombo: 0,
+      correctCount: 0,
+      wrongCount: 0,
+      timer: null,
+      timeLeft: 0,
+      totalTime: 0,
+      hintCount: 3,
+      currentHint: null,
+      questions: [],
+      isPlaying: false,
+      matchedPairs: 0,
+      selectedCards: [],
+      unlockedLevels: load('sejong_unlocked').length ? load('sejong_unlocked') : ['level1']
+    };
+    
+    // ====== TTS ======
+    function speak(text) {
+      if (!window.speechSynthesis) return alert('이 브라우저는 음성 합성을 지원하지 않습니다.');
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ko-KR';
+      u.rate = 0.9;
+      window.speechSynthesis.speak(u);
+    }
+    
+    // ====== MENU ======
+    function showSection(name, btn) {
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      $('levels-section').classList.add('hidden');
+      $('rankings-section').classList.add('hidden');
+      $('wrong-section').classList.add('hidden');
+      $(name + '-section').classList.remove('hidden');
+      if (name === 'rankings') renderRankings();
+      if (name === 'wrong') renderWrongAnswers();
+    }
+    
+    function renderLevels() {
+      const grid = $('levels-grid');
+      grid.innerHTML = '';
+      const levels = [
+        { key: 'level1', icon: '🎴', name: '한글 친해지기', desc: '기본 단어를 익혀요' },
+        { key: 'level2', icon: '📝', name: '단어 마스터', desc: '동사와 형용사를 배워요' },
+        { key: 'level3', icon: '🧩', name: '문장 퍼즐', desc: '문장을 완성해요' },
+        { key: 'level4', icon: '💬', name: '일상 회화', desc: '상황에 맞는 대화를 완성해요' },
+        { key: 'level5', icon: '👑', name: '종합 도전', desc: '모든 내용을 섞어서 도전!' }
+      ];
+      
+      levels.forEach((lv, i) => {
+        const locked = !state.unlockedLevels.includes(lv.key);
+        const card = document.createElement('div');
+        card.className = 'level-card' + (locked ? ' locked' : '');
+        card.innerHTML = `
+          <div class="level-icon">${locked ? '🔒' : lv.icon}</div>
+          <h3>${lv.name}</h3>
+          <p>${lv.desc}</p>
+          ${!locked ? '<div class="level-badge">PLAY</div>' : ''}
+        `;
+        if (!locked) card.onclick = () => startLevel(lv.key);
+        grid.appendChild(card);
+      });
+    }
+    
+    // ====== GAME START ======
+    function startLevel(levelKey) {
+      if (typeof VOCAB_DATA === 'undefined' || !VOCAB_DATA[levelKey]) {
+        alert('게임 데이터를 불러올 수 없습니다. 페이지를 새로고침해 주세요.');
+        console.error('VOCAB_DATA missing for level:', levelKey);
+        return;
+      }
+      state.currentLevel = levelKey;
+      state.currentQuestion = 0;
+      state.score = 0;
+      state.combo = 0;
+      state.maxCombo = 0;
+      state.correctCount = 0;
+      state.wrongCount = 0;
+      state.hintCount = 3;
+      state.isPlaying = true;
+      state.matchedPairs = 0;
+      state.selectedCards = [];
+      
+      const data = VOCAB_DATA[levelKey];
+      state.totalTime = levelKey === 'level1' ? 120 : levelKey === 'level2' ? 120 : levelKey === 'level3' ? 150 : levelKey === 'level4' ? 120 : 150;
+      
+      // Prepare questions
+      if (data.type === 'matching') {
+        const words = shuffle(data.words).slice(0, 8);
+        state.questions = words;
+      } else if (data.type === 'quiz') {
+        state.questions = shuffle(data.words);
+      } else if (data.type === 'input') {
+        state.questions = shuffle(data.questions);
+      } else if (data.type === 'dialogue') {
+        state.questions = shuffle(data.scenarios);
+      } else if (data.type === 'mixed') {
+        state.questions = shuffle(data.questions);
+      }
+      
+      $('menu-screen').classList.add('hidden');
+      $('result-screen').classList.add('hidden');
+      $('game-screen').classList.remove('hidden');
+      
+      const levelNames = { level1: '🎴 한글 친해지기', level2: '📝 단어 마스터', level3: '🧩 문장 퍼즐', level4: '💬 일상 회화', level5: '👑 종합 도전' };
+      $('level-name-display').textContent = levelNames[levelKey] || levelKey;
+      
+      updateStats();
+      startTimer();
+      renderQuestion();
+    }
+    
+    // ====== TIMER ======
+    function startTimer() {
+      state.timeLeft = state.totalTime;
+      updateTimerDisplay();
+      if (state.timer) clearInterval(state.timer);
+      state.timer = setInterval(() => {
+        state.timeLeft--;
+        updateTimerDisplay();
+        if (state.timeLeft <= 0) {
+          clearInterval(state.timer);
+          endGame();
+        }
+      }, 1000);
+    }
+    
+    function updateTimerDisplay() {
+      const pct = (state.timeLeft / state.totalTime) * 100;
+      const fill = $('timer-fill');
+      fill.style.width = pct + '%';
+      fill.className = 'timer-fill' + (pct < 30 ? ' danger' : pct < 60 ? ' warning' : '');
+    }
+    
+    // ====== RENDER QUESTION ======
+    function renderQuestion() {
+      const area = $('game-area');
+      const levelData = VOCAB_DATA[state.currentLevel];
+      $('hint-text').classList.add('hidden');
+      $('hint-btn').disabled = state.hintCount <= 0;
+      $('hint-count').textContent = state.hintCount;
+      state.currentHint = null;
+      
+      if (state.currentQuestion >= state.questions.length) {
+        endGame();
+        return;
+      }
+      
+      const q = state.questions[state.currentQuestion];
+      $('current-q').textContent = state.currentQuestion + 1;
+      $('total-q').textContent = state.questions.length;
+      $('progress-fill').style.width = ((state.currentQuestion / state.questions.length) * 100) + '%';
+      
+      if (levelData.type === 'matching') {
+        renderMatching(area, state.questions);
+      } else if (levelData.type === 'quiz') {
+        renderQuiz(area, q);
+      } else if (levelData.type === 'input') {
+        renderInput(area, q);
+      } else if (levelData.type === 'dialogue') {
+        renderDialogue(area, q);
+      } else if (levelData.type === 'mixed') {
+        renderMixed(area, q);
+      }
+    }
+    
+    // ====== MATCHING GAME ======
+    function renderMatching(area, words) {
+      area.innerHTML = `
+        <div class="question-instruction">🎴 같은 뜻의 카드를 짝지어 보세요!</div>
+        <div class="matching-grid" id="matching-grid"></div>
+      `;
+      
+      const cards = [];
+      words.forEach((w, i) => {
+        cards.push({ id: i, type: 'ko', word: w });
+        cards.push({ id: i, type: 'mean', word: w });
+      });
+      
+      const grid = $('matching-grid');
+      shuffle(cards).forEach((card, idx) => {
+        const div = document.createElement('div');
+        div.className = 'match-card';
+        div.dataset.id = card.id;
+        div.dataset.type = card.type;
+        div.innerHTML = `<span style="font-size:0.8rem">${card.type === 'ko' ? '❓' : ''}</span><br>${card.type === 'ko' ? '?' : card.word.meaning}`;
+        div.onclick = () => flipCard(div, card);
+        grid.appendChild(div);
+      });
+      
+      state.matchedPairs = 0;
+      state.selectedCards = [];
+    }
+    
+    function flipCard(el, card) {
+      if (el.classList.contains('flipped') || el.classList.contains('matched') || state.selectedCards.length >= 2) return;
+      
+      const w = card.word;
+      el.innerHTML = card.type === 'ko' 
+        ? `<span style="font-size:2rem">${w.emoji}</span><br><strong>${w.ko}</strong>`
+        : `<strong>${w.meaning}</strong><br><span style="font-size:0.8rem">${w.en}</span>`;
+      el.classList.add('flipped');
+      state.selectedCards.push({ el, card });
+      
+      if (state.selectedCards.length === 2) {
+        const [c1, c2] = state.selectedCards;
+        if (c1.card.id === c2.card.id && c1.card.type !== c2.card.type) {
+          // Match!
+          setTimeout(() => {
+            c1.el.classList.remove('flipped');
+            c2.el.classList.remove('flipped');
+            c1.el.classList.add('matched');
+            c2.el.classList.add('matched');
+            state.selectedCards = [];
+            state.matchedPairs++;
+            handleCorrect(150);
+            
+            if (state.matchedPairs >= state.questions.length) {
+              setTimeout(() => {
+                state.currentQuestion = state.questions.length;
+                endGame();
+              }, 800);
+            }
+          }, 600);
+        } else {
+          setTimeout(() => {
+            c1.el.classList.remove('flipped');
+            c2.el.classList.remove('flipped');
+            c1.el.innerHTML = `<span style="font-size:0.8rem">${c1.card.type === 'ko' ? '❓' : ''}</span><br>${c1.card.type === 'ko' ? '?' : c1.card.word.meaning}`;
+            c2.el.innerHTML = `<span style="font-size:0.8rem">${c2.card.type === 'ko' ? '❓' : ''}</span><br>${c2.card.type === 'ko' ? '?' : c2.card.word.meaning}`;
+            state.selectedCards = [];
+            handleWrong();
+          }, 1000);
+        }
+      }
+    }
+    
+    // ====== QUIZ ======
+    function renderQuiz(area, q) {
+      area.innerHTML = `
+        <div class="question-instruction">📝 올바른 뜻을 선택하세요!</div>
+        <div class="question-word">${q.ko}</div>
+        <button class="tts-btn" id="quiz-tts-btn" data-text="${q.ko}">🔊</button>
+        <div class="options-grid" id="options-grid"></div>
+      `;
+      
+      $('quiz-tts-btn').onclick = () => speak(q.ko);
+      
+      const grid = $('options-grid');
+      const shuffledOpts = shuffle(q.options);
+      shuffledOpts.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'option-btn';
+        btn.textContent = opt;
+        btn.onclick = () => checkQuizAnswer(btn, opt, q.en);
+        grid.appendChild(btn);
+      });
+    }
+    
+    function checkQuizAnswer(btn, selected, correct) {
+      document.querySelectorAll('.option-btn').forEach(b => b.classList.add('disabled'));
+      if (selected === correct) {
+        btn.classList.add('correct');
+        handleCorrect(100);
+      } else {
+        btn.classList.add('wrong');
+        // Show correct answer
+        document.querySelectorAll('.option-btn').forEach(b => {
+          if (b.textContent === correct) b.classList.add('correct');
+        });
+        handleWrong();
+      }
+      setTimeout(() => {
+        state.currentQuestion++;
+        renderQuestion();
+      }, 1500);
+    }
+    
+    // ====== INPUT ======
+    function renderInput(area, q) {
+      area.innerHTML = `
+        <div class="question-instruction">🧩 빈칸에 알맞은 단어를 입력하세요!</div>
+        <div class="question-word" style="font-size:1.8rem">${q.sentence}</div>
+        <div class="question-meaning">${q.meaning}</div>
+        <div class="input-area">
+          <input type="text" class="answer-input" id="answer-input" placeholder="정답을 입력하세요" autocomplete="off">
+          <br>
+          <button class="submit-btn" onclick="checkInputAnswer()">확인</button>
+        </div>
+      `;
+      
+      const input = $('answer-input');
+      input.focus();
+      input.addEventListener('keypress', e => { if (e.key === 'Enter') checkInputAnswer(); });
+      
+      state.currentHint = q.hint;
+    }
+    
+    function checkInputAnswer() {
+      const input = $('answer-input');
+      const userAns = input.value.trim();
+      const q = state.questions[state.currentQuestion];
+      
+      if (!userAns) return;
+      
+      if (userAns === q.answer) {
+        input.style.borderColor = 'var(--success)';
+        handleCorrect(120);
+        setTimeout(() => {
+          state.currentQuestion++;
+          renderQuestion();
+        }, 1000);
+      } else {
+        input.style.borderColor = 'var(--danger)';
+        input.classList.add('wrong');
+        handleWrong();
+        showFeedback('❌ ' + q.answer, 'wrong');
+        setTimeout(() => {
+          state.currentQuestion++;
+          renderQuestion();
+        }, 2000);
+      }
+    }
+    
+    // ====== DIALOGUE ======
+    function renderDialogue(area, q) {
+      area.innerHTML = `
+        <div class="question-instruction">💬 상황에 맞는 응답을 선택하세요!</div>
+        <div class="situation-text">📍 ${q.situation}</div>
+        <div class="dialogue-box">${q.dialogue} ___</div>
+        <div class="options-grid" id="options-grid"></div>
+      `;
+      
+      const grid = $('options-grid');
+      const shuffledOpts = shuffle(q.options);
+      shuffledOpts.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'option-btn';
+        btn.textContent = opt;
+        btn.onclick = () => checkDialogueAnswer(btn, opt, q.answer);
+        grid.appendChild(btn);
+      });
+      
+      state.currentHint = q.meaning;
+    }
+    
+    function checkDialogueAnswer(btn, selected, correct) {
+      document.querySelectorAll('.option-btn').forEach(b => b.classList.add('disabled'));
+      if (selected === correct) {
+        btn.classList.add('correct');
+        handleCorrect(130);
+      } else {
+        btn.classList.add('wrong');
+        document.querySelectorAll('.option-btn').forEach(b => {
+          if (b.textContent === correct) b.classList.add('correct');
+        });
+        handleWrong();
+      }
+      setTimeout(() => {
+        state.currentQuestion++;
+        renderQuestion();
+      }, 1500);
+    }
+    
+    // ====== MIXED ======
+    function renderMixed(area, q) {
+      if (q.type === 'quiz') {
+        renderQuiz(area, q);
+      } else if (q.type === 'input') {
+        renderInput(area, q);
+      } else if (q.type === 'dialogue') {
+        renderDialogue(area, q);
+      }
+    }
+    
+    // ====== ANSWER HANDLING ======
+    function handleCorrect(basePoints) {
+      state.combo++;
+      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+      
+      const timeBonus = Math.floor(state.timeLeft * 2);
+      const comboBonus = state.combo >= 3 ? state.combo * 20 : 0;
+      const totalPoints = basePoints + timeBonus + comboBonus;
+      
+      state.score += totalPoints;
+      state.correctCount++;
+      updateStats();
+      
+      showFeedback('✅ 정답!', 'correct');
+      
+      if (state.combo >= 3) {
+        $('combo-val').textContent = state.combo;
+        $('combo-display-ui').classList.add('show');
+        setTimeout(() => $('combo-display-ui').classList.remove('show'), 2000);
+      }
+      
+      // Show popup for big combos
+      if (state.combo >= 5) {
+        showScorePopup('🔥 콤보 보너스!', '+' + comboBonus);
+      }
+    }
+    
+    function handleWrong() {
+      const q = state.questions[state.currentQuestion];
+      state.combo = 0;
+      state.wrongCount++;
+      updateStats();
+      
+      // Save to wrong answers
+      const wrongList = load('sejong_wrong');
+      let questionText = '';
+      let correctAnswer = '';
+      
+      if (state.currentLevel === 'level1') {
+        questionText = q.ko;
+        correctAnswer = q.meaning;
+      } else if (state.currentLevel === 'level2') {
+        questionText = q.ko;
+        correctAnswer = q.en;
+      } else if (state.currentLevel === 'level3') {
+        questionText = q.sentence;
+        correctAnswer = q.answer;
+      } else if (state.currentLevel === 'level4') {
+        questionText = q.situation;
+        correctAnswer = q.answer;
+      } else {
+        if (q.type === 'quiz') { questionText = q.ko; correctAnswer = q.answer; }
+        else if (q.type === 'input') { questionText = q.sentence; correctAnswer = q.answer; }
+        else { questionText = q.situation; correctAnswer = q.answer; }
+      }
+      
+      let meaningText = q.meaning || '';
+      if (!meaningText && q.en) meaningText = q.en;
+      if (!meaningText && q.answer) meaningText = '(정답: ' + q.answer + ')';
+      
+      wrongList.push({
+        question: questionText,
+        answer: correctAnswer,
+        userAnswer: '오답',
+        level: state.currentLevel,
+        date: new Date().toLocaleDateString('ko-KR'),
+        meaning: meaningText
+      });
+      save('sejong_wrong', wrongList.slice(-50)); // Keep last 50
+    }
+    
+    function updateStats() {
+      $('score-display').textContent = state.score.toLocaleString();
+      $('combo-display').textContent = state.combo;
+    }
+    
+    function showFeedback(text, type) {
+      const el = $('feedback-msg');
+      el.textContent = text;
+      el.className = 'feedback-msg show ' + type;
+      setTimeout(() => el.classList.remove('show'), 800);
+    }
+    
+    function showScorePopup(title, score) {
+      $('popup-title').textContent = title;
+      $('popup-score').textContent = score;
+      $('overlay').classList.add('show');
+      $('score-popup').classList.add('show');
+      setTimeout(() => {
+        $('overlay').classList.remove('show');
+        $('score-popup').classList.remove('show');
+      }, 1500);
+    }
+    
+    // ====== HINT ======
+    function useHint() {
+      if (state.hintCount <= 0 || !state.currentHint) return;
+      state.hintCount--;
+      state.score = Math.max(0, state.score - 50);
+      updateStats();
+      $('hint-count').textContent = state.hintCount;
+      $('hint-text').textContent = '💡 힌트: ' + state.currentHint;
+      $('hint-text').classList.remove('hidden');
+      $('hint-btn').disabled = state.hintCount <= 0;
+    }
+    
+    // ====== END GAME ======
+    function endGame() {
+      clearInterval(state.timer);
+      state.isPlaying = false;
+      
+      // Unlock next level
+      const levels = ['level1', 'level2', 'level3', 'level4', 'level5'];
+      const currentIdx = levels.indexOf(state.currentLevel);
+      if (currentIdx < levels.length - 1 && !state.unlockedLevels.includes(levels[currentIdx + 1])) {
+        state.unlockedLevels.push(levels[currentIdx + 1]);
+        save('sejong_unlocked', state.unlockedLevels);
+      }
+      
+      $('game-screen').classList.add('hidden');
+      $('result-screen').classList.remove('hidden');
+      
+      const totalQ = state.questions.length || 1;
+      const accuracy = Math.round((state.correctCount / totalQ) * 100);
+      
+      $('result-title').textContent = accuracy >= 80 ? '🎉 훌륭해요!' : accuracy >= 60 ? '👍 잘했어요!' : '💪 다시 도전!';
+      $('result-score').textContent = state.score.toLocaleString();
+      $('result-correct').textContent = state.correctCount;
+      $('result-wrong').textContent = state.wrongCount;
+      $('result-max-combo').textContent = state.maxCombo;
+      
+      // Confetti for good scores
+      if (accuracy >= 70) createConfetti();
+    }
+    
+    function createConfetti() {
+      for (let i = 0; i < 50; i++) {
+        const c = document.createElement('div');
+        c.className = 'confetti-piece';
+        c.style.left = Math.random() * 100 + 'vw';
+        c.style.background = ['#00d9c0', '#ff6b9d', '#ffd700', '#ff4757', '#00d9a3'][Math.floor(Math.random() * 5)];
+        c.style.animationDelay = Math.random() * 2 + 's';
+        c.style.borderRadius = Math.random() > 0.5 ? '50%' : '0';
+        document.body.appendChild(c);
+        setTimeout(() => c.remove(), 3000);
+      }
+    }
+    
+    // ====== RANKING ======
+    function saveRanking() {
+      const name = $('player-name').value.trim() || '익명';
+      const rankings = load('sejong_rankings');
+      rankings.push({
+        name,
+        score: state.score,
+        level: state.currentLevel,
+        correct: state.correctCount,
+        wrong: state.wrongCount,
+        combo: state.maxCombo,
+        date: new Date().toLocaleDateString('ko-KR')
+      });
+      rankings.sort((a, b) => b.score - a.score);
+      save('sejong_rankings', rankings.slice(0, 50));
+      backToMenu();
+    }
+    
+    function renderRankings() {
+      const list = $('rankings-list');
+      const rankings = load('sejong_rankings');
+      
+      if (rankings.length === 0) {
+        list.innerHTML = '<p style="color:var(--text-dim);padding:40px;">아직 기록이 없습니다. 게임을 플레이해보세요!</p>';
+        return;
+      }
+      
+      let html = `<table class="rankings-table">
+        <thead><tr><th>순위</th><th>이름</th><th>점수</th><th>정답</th><th>콤보</th><th>날짜</th></tr></thead>
+        <tbody>`;
+      
+      rankings.slice(0, 10).forEach((r, i) => {
+        const rankClass = i < 3 ? `rank-${i + 1}` : '';
+        html += `<tr>
+          <td class="rank-number ${rankClass}">${i + 1}</td>
+          <td>${r.name}</td>
+          <td style="color:var(--primary);font-weight:700">${r.score.toLocaleString()}</td>
+          <td>${r.correct}/${r.correct + r.wrong}</td>
+          <td>${r.combo}</td>
+          <td style="color:var(--text-dim);font-size:0.85rem">${r.date}</td>
+        </tr>`;
+      });
+      
+      html += '</tbody></table>';
+      list.innerHTML = html;
+    }
+    
+    // ====== WRONG ANSWERS ======
+    function renderWrongAnswers() {
+      const list = $('wrong-list');
+      const wrongs = load('sejong_wrong');
+      
+      if (wrongs.length === 0) {
+        list.innerHTML = '<p style="color:var(--text-dim);padding:40px;">오답이 없습니다! 훌륭해요!</p>';
+        return;
+      }
+      
+      list.innerHTML = wrongs.slice().reverse().map(w => `
+        <div class="wrong-item">
+          <div class="question">❓ ${w.question}</div>
+          <div class="answer">❌ 오답: ${w.userAnswer}</div>
+          <div class="correct">✅ 정답: ${w.answer}</div>
+          <div style="color:var(--text-dim);font-size:0.85rem;margin-top:5px">📅 ${w.date} | 🎮 ${w.level}</div>
+        </div>
+      `).join('');
+    }
+    
+    function clearWrongAnswers() {
+      if (confirm('오답노트를 모두 비우시겠습니까?')) {
+        localStorage.removeItem('sejong_wrong');
+        renderWrongAnswers();
+      }
+    }
+    
+    // ====== NAVIGATION ======
+    function quitGame() {
+      if (confirm('게임을 종료하시겠습니까?')) {
+        clearInterval(state.timer);
+        backToMenu();
+      }
+    }
+    
+    function retryLevel() {
+      startLevel(state.currentLevel);
+    }
+    
+    function backToMenu() {
+      $('game-screen').classList.add('hidden');
+      $('result-screen').classList.add('hidden');
+      $('menu-screen').classList.remove('hidden');
+      renderLevels();
+    }
+    
+    // ====== INIT ======
+    renderLevels();
+  </script>
+</body>
+</html>
